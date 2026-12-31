@@ -41,6 +41,7 @@
   .settings-home :global(.section-row) { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: var(--app-space-2); width: 100%; min-height: var(--karatala-row-double); padding: var(--app-space-1); border: none; border-radius: var(--app-radius-control); color: var(--karatala-color-text); background: transparent; text-align: start; cursor: pointer; }
   .settings-home :global(.section-row[aria-pressed="true"]) { background: var(--karatala-color-neutral); }
   .settings-home :global(.section-row:hover:where([data-ui-hover="true"] *)) { background: var(--karatala-color-neutral); }
+  .settings-home :global(.section-row[aria-pressed="true"]:hover:where([data-ui-hover="true"] *)) { background: var(--karatala-color-neutral-hover); }
   .settings-home :global(.section-row .ui-icon) { color: var(--karatala-color-focus); }
   .texts { display: grid; gap: 0; min-width: 0; }
   .name { font-size: var(--ui-font-normal); overflow-wrap: anywhere; }

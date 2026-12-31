@@ -38,6 +38,9 @@ export function setPlayerButtons(value: PlayerButtons) {
 /** The side buttons split evenly: the first half at the left, the rest at the right. */
 export function splitButtons(list: readonly PlayerButtonId[]) { const half = Math.floor(list.length / 2); return { left: list.slice(0, half), right: list.slice(half) }; }
 
+/** The free width of one side of the control row: Back, Play and Forward take 130 px and there are two 4 px gaps. */
+export function playerSideRoom(rowWidth: number) { return Math.max(0, (rowWidth - 138) / 2); }
+
 /** The side buttons that fit when each side has room for perSide buttons. The edge buttons (the first at the left, the last at the right) go to the More popup first. */
 export function fittingSide(list: readonly PlayerButtonId[], perSide: number) {
   const { left, right } = splitButtons(list), room = Math.max(0, perSide);

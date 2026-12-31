@@ -93,6 +93,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 Read `DOX.md` before editing. This file is the repository-wide contract.
 
+Read `STYLE_GUIDE.md` before you add or change anything that a person sees. It owns the look rules: hover and other states, sizes, colors, layout and the checks. Add each new owner remark about the look there in the same change, and run `bun run check:hover` after a change of controls or styles.
+
 ## Application Base
 
 - Shravanam is a lightweight audiobook listener. Use the sibling Rachana project in `../Komprohit` as the source for platform patterns, not its notation engine or music assets.

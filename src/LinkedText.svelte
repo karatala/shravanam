@@ -25,5 +25,6 @@
   .linked-text.editable { cursor: text; }
   .linked-text a { color: var(--karatala-color-focus); overflow-wrap: anywhere; }
   .linked-time { padding: 0; border: none; background: none; color: var(--karatala-color-focus); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .linked-time:not(:disabled):hover:where(:global([data-ui-hover="true"] *)) { text-decoration: underline; }
   .linked-time:disabled { color: var(--karatala-color-muted); cursor: default; }
 </style>

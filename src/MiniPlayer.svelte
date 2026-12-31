@@ -33,7 +33,7 @@
 </script>
 
 <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${height + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
-<div data-ui-owner="MiniPlayer" data-bottom-stack class="mini-player is-wide" class:in-rows={!oneRow} bind:clientHeight={height} bind:clientWidth={width}>
+<div data-ui-owner="MiniPlayer" data-bottom-stack class="mini-player is-wide" class:in-rows={!oneRow} class:narrow={width > 0 && width < 292} bind:clientHeight={height} bind:clientWidth={width}>
   <div class="mini-side start">{@render left?.()}</div>
   <div class="mini-transport">
     <UiButton class="mini-step" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(-playback.backward)} variant="icon" filled={false} size="large"><SeekIcon seconds={playback.backward} size={28} /></UiButton>
@@ -86,4 +86,9 @@
   .mini-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
   /* A phone or a narrow window: the title, time and scale on top, then the row of the Player with Back, Play and Forward exactly in the middle. */
   .mini-player.is-wide.in-rows { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "body body body" "start transport end"; gap: 0 var(--app-space-1); padding: var(--app-space-2); }
+  /* The speed has no surface here, so it glows as the icons beside it. */
+  .mini-side :global(.speed-control .ui-button:not(:disabled):hover:where([data-ui-hover="true"] *)) { filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 80%, transparent)); }
+  /* A phone at the 150 percent scale: a narrower speed button leaves room for the button beside it. */
+  .mini-player.is-wide.in-rows.narrow .mini-side :global(.speed-control .ui-button) { width: 32px !important; min-width: 32px !important; }
+  .mini-player.is-wide.in-rows.narrow .mini-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-small) !important; }
 </style>

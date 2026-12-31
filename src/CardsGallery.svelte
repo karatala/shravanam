@@ -376,6 +376,7 @@
   .text-title { font-size: var(--ui-font-title); }
   .text-strong { font-size: var(--ui-font-normal); font-weight: 600; }
   .scale-row :global(.scale-list-row) { min-width: 200px; padding-inline: var(--app-space-2); background: var(--karatala-color-surface); }
+  .scale-row :global(.scale-list-row:hover:where([data-ui-hover="true"] *)) { background: color-mix(in srgb, var(--karatala-color-text) 7%, var(--karatala-color-surface)); }
   .scale-row :global(.scale-list-row small) { display: block; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .space-sample { display: inline-flex; align-items: center; gap: var(--app-space-1); font-size: var(--ui-font-small); }
   .space-sample i { display: block; height: var(--karatala-icon-medium); background: var(--karatala-color-accent); }

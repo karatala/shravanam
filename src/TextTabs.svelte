@@ -20,4 +20,5 @@
   :global(.text-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button.is-fill-width) { flex: 1 1 auto; min-width: 0; padding-inline: var(--app-space-2); }
   :global(.text-tabs .is-empty-tab:not([aria-pressed="true"])) { color: var(--karatala-color-muted); }
   :global(.text-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button:not([aria-pressed="true"]):hover:where([data-ui-hover="true"] *)) { color: var(--karatala-color-text); }
+  :global(.text-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button[aria-pressed="true"]:hover:where([data-ui-hover="true"] *)) { color: color-mix(in srgb, var(--karatala-color-focus) 60%, var(--karatala-color-text)); }
 </style>

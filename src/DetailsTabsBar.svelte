@@ -24,7 +24,15 @@
   /* Widths follow the names, so "Описание" keeps its full name on one line on a 360 px phone with the five tabs, a count of three digits, the search button and the More button (2026-12-29).
      The small padding is the least space; extra width of a wider screen goes to the tabs equally. */
   :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button.is-fill-width) { flex: 1 1 auto; min-width: max-content; white-space: nowrap; padding-inline: var(--app-space-1); font-variant-numeric: tabular-nums; }
+  /* A phone at the 150 percent scale: smaller side padding keeps the last tab away from the search button. */
+  @container (max-width: 280px) { :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button.is-fill-width) { padding-inline: var(--app-space-half); } }
+  /* A 360 px phone at the 150 percent scale: the names do not fit, so they are smaller and the row scrolls sideways instead of going under the search button. */
+  @container (max-width: 240px) {
+    :global(.details-tabs.details-tabs.details-tabs) { overflow: auto hidden; scrollbar-width: none; }
+    :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button.is-fill-width) { font-size: var(--ui-font-small); }
+  }
   :global(.details-tabs .is-empty-tab:not([aria-pressed="true"])) { color: var(--karatala-color-muted); }
   /* A tab under the mouse gets the full text color, as a text toggle (shared button kinds): no surface, no glow, no rise. */
   :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button:not([aria-pressed="true"]):hover:where([data-ui-hover="true"] *)) { color: var(--karatala-color-text); }
+  :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button[aria-pressed="true"]:hover:where([data-ui-hover="true"] *)) { color: color-mix(in srgb, var(--karatala-color-focus) 60%, var(--karatala-color-text)); }
 </style>

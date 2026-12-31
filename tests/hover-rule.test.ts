@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { hoverProblems } from "../scripts/hover-sweep.ts";
 
 // Hover rule (owner decision of 2026-12-28): a button with a surface never glows, only its surface changes; an icon without a surface glows white (its text color), never in the accent; a segment has no rise and no glow.
-// These are source checks. The live check of every button is the hover sweep in the browser (see src/AGENTS.md); bun has no CSS cascade.
+// These are source checks. The live check of the final look is `bun run check:hover` (STYLE_GUIDE.md); bun has no CSS cascade.
 const sources = readdirSync("src", { recursive: true }).map(String).filter(name => name.endsWith(".svelte")).map(name => ({ name, text: readFileSync(join("src", name), "utf8") }));
 
 test("an icon without a surface keeps the text color on hover, so its glow is white and not the accent", () => {
@@ -25,4 +26,12 @@ test("a button that gets a surface when it is pressed does not glow on hover", (
 
 test("every segment group keeps its segments in place on hover", () => {
   for (const { name, text } of sources) for (const tag of text.match(/<(UiSegmentedGroup|UiSegmentedControl|UiZoomSelect)\b[^>]*>/g) ?? []) expect({ name, tag, color: tag.includes('hover="color"') }).toEqual({ name, tag, color: true });
+});
+
+test("the live check finds the two mistakes of 2026-12-31 and accepts a correct hover", () => {
+  const button = { field: false, surface: [.52, .37, .69], own: true, glow: false, signature: "rest", color: [.9, .88, .85], moved: false, segment: true, under: [.52, .37, .69] };
+  expect(hoverProblems(button, { ...button, signature: "over", surface: [.6, .47, .76] })).toEqual([]);
+  expect(hoverProblems(button, { ...button, signature: "over", surface: [.32, .31, .29] })).toEqual(["loses its color"]);
+  expect(hoverProblems(button, { ...button, signature: "over", glow: true })).toEqual(["has a surface and glows"]);
+  expect(hoverProblems(button, button)).toEqual(["shows no change"]);
 });

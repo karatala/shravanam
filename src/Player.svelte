@@ -65,7 +65,7 @@
   import { combineTimeline, confirmedSleepSignals } from "./timeline";
   import { stripKindOrder } from "./timeline-strip";
   import { chooseDetailsTab, detailsPanelViews, detailsTabForView, readMarkerFilter, saveMarkerFilter, saveDetailsTab, savedDetailsTab, type DetailsOption, type DetailsTab, type MarkerFilterKind } from "./details-tabs";
-  import { playerButtons, fittingSide, playerButtonName, playerButtonIcons, playerButtonIds, type PlayerButtonId } from "./player-buttons";
+  import { playerButtons, fittingSide, playerSideRoom, playerButtonName, playerButtonIcons, playerButtonIds, type PlayerButtonId } from "./player-buttons";
   import { longWaitMs, waitNote } from "./long-wait";
   import MiniPlayer from "./MiniPlayer.svelte";
   import { onMount, tick, untrack } from "svelte";
@@ -187,16 +187,15 @@
   /** The queue has its own panel beside a wide Player, so its button is not in the Player there. */
   const titleButtons = $derived($playerButtons.title.filter(id => buttonAvailable(id) && !(id === "queue" && stageWide)));
   let rowWidth = $state(0);
-  /** One row that never wraps: Back, Play and Forward (about 150 px) in the middle, and as many 44 px side buttons at each edge as fit; the rest go to More. */
-  // Transport: two 32 px steps, the 42 px Play and gaps (about 120 px); each side button takes 32 px and a 2 px gap.
-  const sideButtons = $derived(fittingSide($playerButtons.side.filter(id => buttonAvailable(id) && !(id === "queue" && stageWide)), rowWidth > 0 ? Math.floor((rowWidth - 152) / 2 / 34) : 2));
+  /** One row that never wraps: Back, Play and Forward (130 px and two gaps) in the middle, and as many side buttons at each edge as fit; the rest go to More. A side button takes at least 30 px: at the 150 percent scale of a phone that is 45 real pixels. */
+  const sideButtons = $derived(fittingSide($playerButtons.side.filter(id => buttonAvailable(id) && !(id === "queue" && stageWide)), rowWidth > 0 ? Math.floor(playerSideRoom(rowWidth) / 30) : 2));
   const shownButtons = $derived(new Set<PlayerButtonId>([...titleButtons, ...sideButtons.left, ...sideButtons.right]));
   const shuffleInRow = $derived(shownButtons.has("shuffle"));
   // The mini player shows the same side buttons in the same order as the Player (owner request of 2026-12-29), from the one "side" setting.
   const miniButtons = $derived($playerButtons.side.filter(buttonAvailable));
-  // The two-row mini player keeps only the side buttons that fit beside Back, Play and Forward (about 100 px); a side button takes up to 40 px (the speed is wider).
+  // The two-row mini player keeps only the side buttons that fit beside Back, Play and Forward (100 px, gaps and padding); a side button takes 32 px and a gap, and the speed gets narrower on a narrow row.
   let miniWidth = $state(0);
-  const miniSide = $derived(fittingSide(miniButtons, miniWidth > 0 && miniWidth < 720 ? Math.floor((miniWidth - 116) / 2 / 40) : 2));
+  const miniSide = $derived(fittingSide(miniButtons, miniWidth > 0 && miniWidth < 720 ? Math.floor((miniWidth - 124) / 2 / 33) : 2));
   const sleepOn = $derived(!!playback.sleep && !["idle", "expired"].includes(playback.sleep.phase));
   function nextSpeed() { const steps = speedOptions.filter(option => option.value !== "custom").map(option => Number(option.value)); command({ type: "speed", value: steps[(steps.indexOf(speed) + 1) % steps.length] ?? 1 }); }
   /** What a button does when it is in the More popup. */

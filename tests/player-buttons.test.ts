@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { defaultPlayerButtons, fittingSide, moveButton, parsePlayerButtons, splitButtons } from "../src/player-buttons";
+import { defaultPlayerButtons, fittingSide, moveButton, parsePlayerButtons, playerSideRoom, splitButtons } from "../src/player-buttons";
 
 test("a broken value gives the default set and unknown names are skipped", () => {
   expect(parsePlayerButtons("broken")).toEqual(defaultPlayerButtons);
@@ -21,6 +21,8 @@ test("side buttons split evenly and the edge buttons go to More first", () => {
   expect(splitButtons(["bookmark", "ab", "speed", "repeat"])).toEqual({ left: ["bookmark", "ab"], right: ["speed", "repeat"] });
   expect(fittingSide(["bookmark", "ab", "speed", "repeat"], 1)).toEqual({ left: ["ab"], right: ["speed"], hidden: ["bookmark", "repeat"] });
   expect(fittingSide(["bookmark", "ab", "speed", "repeat"], 0).hidden).toEqual(["bookmark", "ab", "speed", "repeat"]);
+  // A 412 px phone at the 150 percent scale has a 259 px row: two buttons of 30 px fit at each side.
+  expect(Math.floor(playerSideRoom(259) / 30)).toBe(2);
 });
 
 test("a button moves one step and stays at an end", () => {

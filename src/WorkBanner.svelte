@@ -26,6 +26,7 @@
   .work-banner { position: fixed; z-index: 23; left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--app-space-1); row-gap: var(--app-space-half); padding: var(--app-space-1) var(--app-space-2); box-sizing: border-box; border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); }
   .work-banner.is-inline { position: static; transform: none; width: 100%; }
   .work-banner :global(.work-banner-button) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--app-space-2); width: 100%; min-width: 0; padding: 0; background: none; text-align: start; }
+  .work-banner :global(.work-banner-button:hover:where([data-ui-hover="true"] *)) { background: color-mix(in srgb, var(--karatala-color-text) 7%, transparent); }
   .work-banner-plain { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--app-space-2); min-width: 0; min-height: var(--karatala-control-medium, 32px); }
   .work-banner-icon { display: flex; color: var(--karatala-color-focus); }
   .work-banner-copy { display: grid; min-width: 0; }
