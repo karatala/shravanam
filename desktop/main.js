@@ -5,6 +5,7 @@ import { createMediaPlayer } from "./media.js";
 import { mediaExtensions, validPlaybackCommand } from "../src/playback.ts";
 import { desktopProfile } from "./profile.js";
 import { createSourceBrowser } from "./source-browser.js";
+import { showAppIcon } from "@karatala/karatala-ts/desktop-window";
 import { createDesktopTray } from "./tray.js";
 import { createWindowState } from "./window-state.js";
 import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
@@ -97,9 +98,8 @@ export async function runDesktop(/** @type {Record<string, string>} */ assets, {
     const app = new Application();
     const window = app.createBrowserWindow({ title: "Shravanam", width: 900, height: 700, decorations: false, resizable: true, visible: false, focused: false, alwaysOnTop: false, visibleOnAllWorkspaces: false });
     windowState.restore(window);
-    const icon = await Bun.file(assets["/icons/icon-512.png"]).arrayBuffer();
-    if (process.platform === "darwin") app.setDockIcon(Buffer.from(icon));
-    else window.setWindowIcon(Buffer.from(icon));
+    const icon = Buffer.from(await Bun.file(assets["/icons/icon-512.png"]).arrayBuffer());
+    showAppIcon({ application: app, window, icon });
     let /** @type {ReturnType<typeof createSystemControls> | undefined} */ systemControls;
     const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));
     const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: createDeviceSecrets(join(profile, stateFolder)), serverSecrets: createDeviceSecrets(join(profile, stateFolder, "webdav")) }); });
@@ -234,7 +234,7 @@ export async function runDesktop(/** @type {Record<string, string>} */ assets, {
       const files = paths.filter((/** @type {string} */ path) => !isLink(path)), link = paths.find(isLink);
       void mediaReady.then(async media => { if (files.length) await media.openPaths(files); if (link) await media.openLink(link); }).catch(error => console.error("Could not open media", error));
     };
-    tray = createDesktopTray({ app, icon: Buffer.from(icon), getPlaybackState: async () => (await mediaReady).snapshot(), command: async command => (await mediaReady).command(command), openWindow: focusWindow, quit: requestWindowClose, onUnavailable: () => { if (!closing && !content) focusWindow(); } });
+    tray = createDesktopTray({ app, icon, getPlaybackState: async () => (await mediaReady).snapshot(), command: async command => (await mediaReady).command(command), openWindow: focusWindow, quit: requestWindowClose, onUnavailable: () => { if (!closing && !content) focusWindow(); } });
     createContent();
     window.show();
     windowState.schedule(window);

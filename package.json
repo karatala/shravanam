@@ -13,6 +13,7 @@
     "dev:android": "bun scripts/serve.js --android",
     "build": "bun scripts/build-web.js",
     "preview": "bun scripts/serve.js --preview",
+    "icons": "bun vendor/shared/tools/app-icons.ts",
     "check:hover": "bun scripts/hover-sweep.ts",
     "check:ui": "bun vendor/shared/tools/check-hover-styles.ts src index.html",
     "check": "(bun run check:ui || echo 'WARNING: hover style check failed, see above. The check continues.') && svelte-check --tsconfig ./tsconfig.json && bun run check:desktop",
@@ -46,6 +47,7 @@
     "@capacitor/ios": "8.6.0",
     "@types/bun": "1.4.2",
     "@webviewjs/webview": "0.6.0",
+    "sharp": "0.34.5",
     "svelte-check": "4.7.6",
     "typescript": "6.0.3"
   }

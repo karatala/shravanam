@@ -227,7 +227,7 @@ To keep the library folder on your server, press **WebDAV…** in **Settings →
 
 - [ ] Verify local playback, saved positions, OS drops, and file associations on target desktops.
 - [ ] Build and check Android native playback, system opening, notification controls, screen lock, and headset actions on a device. See `FEATURE_PLAN.md` for the check list.
-- ✅ Shravanam has its own icons on the web and on Android; `public/AGENTS.md` names their source.
+- ✅ Shravanam has its own icons on the web and on Android; `public/AGENTS.md` names their source, and `bun run icons` makes the web icons from it. The desktop build gives the same icon to the program.
 - [ ] Verify dependency installation, source checks, PWA offline use, and each requested native target.
 - [ ] Verify browser data recovery and exchange library data between a desktop and an Android phone on a real WebDAV server. The desktop side passed with a local rclone server on 2026-12-30.
 

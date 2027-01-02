@@ -6,7 +6,7 @@
 
 ## Ownership
 
-- `register-file-types.py` installs the user's Shravanam desktop entry without selecting default applications.
+- `register-file-types.py` installs the user's Shravanam desktop entry without selecting default applications. The entry has the icon `org.karatala.shravanam.png` beside the program and the window class `shravanam`. Do not use writeLinuxDesktopEntry of the shared icon tool: it writes the same file without MimeType and changes the user's menu during a build.
 - `system-controls.py` uses system Python 3 and PyGObject/Gio. Bun embeds this source and starts it in isolated Python mode, with no downloaded modules. It exports a separate MPRIS instance, observes logind `LockedHint`, and returns bounded JSON events to shared TypeScript.
 
 ## Local Contracts
