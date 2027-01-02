@@ -87,15 +87,31 @@ public final class ProfileDataTest {
         assertTrue(ProfileData.releaseLibrary()); assertFalse(ProfileData.holdsLibrary());
         assertEquals(2, ProfileData.ask(this.context, new JSONObject().put("type", "playable")).getJSONArray("media").length());
         assertTrue(ProfileData.ask(this.context, new JSONObject().put("type", "cover").put("key", KEY)).getString("cover").startsWith("data:image/png;base64,"));
+        assertEquals(firstTitle(new JSONObject(before)).getString("title"), ProfileData.ask(this.context, new JSONObject().put("type", "title").put("key", KEY).put("queueId", "")).getJSONObject("shown").getString("title"));
         assertTrue(ProfileData.ask(this.context, new JSONObject().put("type", "pending")).isNull("pending"));
         assertFalse(ProfileData.holdsLibrary());
         assertEquals(before, LibraryPlugin.readDocument(this.context, "library").getString("data")); assertEquals(version, LibraryPlugin.documentVersion(this.context, "library")); assertTrue(ProfileData.holdsLibrary());
-        assertTrue(ProfileData.releaseLibrary()); JSONObject changed = new JSONObject(before); firstTitle(changed).put("title", "New title");
+        assertTrue(ProfileData.releaseLibrary()); JSONObject changed = new JSONObject(before); firstTitle(changed).put("title", "New title").put("album", "New");
         LibraryPlugin.writeDocument(this.context, "library", version, changed.toString()); assertFalse(ProfileData.releaseLibrary());
+        // The name of the playlist is not repeated in the notification, the same as in the Player.
+        JSONObject shown = ProfileData.ask(this.context, new JSONObject().put("type", "title").put("key", KEY).put("queueId", "")).getJSONObject("shown"); assertEquals("title", shown.getString("title")); assertEquals("New", shown.getString("album"));
         ProfileData.ask(this.context, new JSONObject().put("type", "pending")); assertTrue(ProfileData.releaseLibrary());
         assertEquals("New title", firstTitle(this.library()).getString("title"));
         assertTrue(ProfileData.releaseLibrary()); remove(new File(ProfileData.home(this.context), "state/library.text")); assertThrows(java.io.IOException.class, this::library);
         this.restart(); assertEquals("New title", firstTitle(this.library()).getString("title"));
+    }
+
+    /** A second start uses the slow results of the first one; those of another installed version are not used. */
+    @Test public void theNextStartUsesTheSlowResultsOfThisInstallation() throws Exception {
+        ProfileData.open(this.context, earlier(), "profile-1"); String before = this.library().toString(); ProfileData.ask(this.context, new JSONObject().put("type", "pending"));
+        File facts = new File(ProfileData.home(this.context), "state/opening-facts"); assertFalse(facts.exists());
+        JSONObject store = this.library(); store.put("previous", new JSONObject().put("createdAt", 5).put("library", new JSONObject(store.getJSONObject("library").toString())));
+        LibraryPlugin.writeDocument(this.context, "library", LibraryPlugin.documentVersion(this.context, "library"), store.toString()); ProfileData.ask(this.context, new JSONObject().put("type", "pending"));
+        for (int round = 0; round < 3; round++) {
+            this.restart(); assertEquals(new JSONObject(before).getJSONObject("library").toString(), this.library().getJSONObject("library").toString()); assertEquals(5, this.library().getJSONObject("previous").getInt("createdAt"));
+            ProfileData.ask(this.context, new JSONObject().put("type", "pending")); String text = this.privateText("state/opening-facts"); assertTrue(text.contains("\"previous\":\"") && !text.startsWith("other"));
+            if (round == 1) Files.write(facts.toPath(), ("other 1\n" + text.substring(text.indexOf('\n') + 1)).getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     private static JSONObject bookmark(String id, String mediaId) throws Exception { return new JSONObject().put("id", id).put("kind", "bookmark").put("updatedAt", 1700000000000L).put("value", new JSONObject().put("mediaId", mediaId).put("time", id.length()).put("label", id)); }

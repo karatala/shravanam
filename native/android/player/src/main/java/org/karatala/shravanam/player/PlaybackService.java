@@ -429,7 +429,7 @@ public final class PlaybackService extends MediaSessionService {
         int stopIcon = new CommandButton.Builder(CommandButton.ICON_STOP).setPlayerCommand(Player.COMMAND_STOP).build().iconResId;
         android.graphics.Bitmap picture = this.covers.cover == null || file == null || !this.covers.coverId.equals(file.id) ? null : android.graphics.BitmapFactory.decodeByteArray(this.covers.cover, 0, this.covers.cover.length);
         return new NotificationCompat.Builder(this, "shravanam.playback").setSmallIcon(R.drawable.shravanam_notification).setLargeIcon(picture)
-            .setContentTitle(file == null ? this.getApplicationInfo().loadLabel(this.getPackageManager()) : file.name).setContentText(this.getString(R.string.shravanam_resume_loading))
+            .setContentTitle(file == null ? this.getApplicationInfo().loadLabel(this.getPackageManager()) : this.metadata(file).title).setContentText(this.getString(R.string.shravanam_resume_loading))
             .setContentIntent(this.session.getSessionActivity()).setOnlyAlertOnce(true).setOngoing(true).setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setStyle(new MediaStyleNotificationHelper.MediaStyle(this.session).setShowActionsInCompactView(0, 1))
             .addAction(playIcon, this.getString(this.selectionAutoplay ? R.string.shravanam_resume_pause : R.string.shravanam_resume_play), this.resumeAction(playKey))
@@ -534,7 +534,8 @@ public final class PlaybackService extends MediaSessionService {
                     .setPlayWhenReady(loading && PlaybackService.this.selectionAutoplay, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build();
             }
             MediaItem shown = PlaybackService.this.player.getCurrentMediaItem();
-            if (PlaybackService.this.covers.cover != null && shown != null && PlaybackService.this.covers.coverId.equals(shown.mediaId) && state.currentMetadata != null) result.setPlaylist(state.timeline, state.currentTracks, state.currentMetadata.buildUpon().setArtworkData(PlaybackService.this.covers.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build());
+            MediaMetadata.Builder described = shown == null || state.currentMetadata == null ? null : state.currentMetadata.buildUpon();
+            if (described != null && PlaybackService.this.covers.describe(shown.mediaId, described)) result.setPlaylist(state.timeline, state.currentTracks, described.build());
             if (PlaybackService.this.pendingWithoutAudio() || PlaybackService.this.player.getPlaybackState() == STATE_ENDED || PlaybackService.this.player.getPlayerError() != null) result.setPlayWhenReady(!PlaybackService.this.paused(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST);
             // The notification shows loading, not that the silent previous recording plays.
             if (PlaybackService.this.openingInsteadOfSilent() && PlaybackService.this.player.getPlaybackState() != STATE_IDLE) result.setPlaybackState(STATE_BUFFERING);
@@ -646,7 +647,7 @@ public final class PlaybackService extends MediaSessionService {
     private MediaMetadata metadata(MediaFile file) {
         String source = file.site ? file.uri.getHost() : this.getString(file.online() ? R.string.shravanam_source_youtube : R.string.shravanam_source_local);
         MediaMetadata.Builder result = new MediaMetadata.Builder().setTitle(file.name).setDisplayTitle(file.name).setSubtitle(source).setArtist(source).setIsPlayable(true);
-        if (this.covers.cover != null && this.covers.coverId.equals(file.id)) result.setArtworkData(this.covers.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        this.covers.describe(file.id, result);
         return result.build();
     }
 

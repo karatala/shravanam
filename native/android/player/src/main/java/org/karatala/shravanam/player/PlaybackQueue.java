@@ -21,6 +21,8 @@ final class PlaybackQueue {
     long playlistRevision;
     private boolean checkingNextRecording;
     private String playlistId;
+    /** The playlist that plays, or an empty text. */
+    String listId() { return this.hasPlaylist() && this.playlistId != null ? this.playlistId : ""; }
     JSONArray playlistItems;
     private int playlistIndex;
     /** Shuffled play order of indexes into playlistItems, or null for the saved order. */

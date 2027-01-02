@@ -57,7 +57,7 @@ final class ProfileData {
     /** Settings of the interface, and of the exchange, the cache, Trash and covers with the names of their sections. */
     private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash", "covers");
     private static final int retrySeconds = 60, idleSeconds = 60;
-    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved", movedTimesPath = "state/moved-times-restored";
+    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved", movedTimesPath = "state/moved-times-restored", openingPath = "state/opening-facts";
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();
     private static Map<String, Entry> entries;
@@ -244,7 +244,7 @@ final class ProfileData {
         try {
             byte[] id = new byte[16]; new SecureRandom().nextBytes(id);
             JSONObject saved = state == null ? null : new JSONObject().put("state", state).put("previous", previous == null ? "null" : previous);
-            JSONObject request = new JSONObject().put("type", "open").put("deviceId", "d" + FolderCrypto.hex(id)).put("saved", saved == null ? JSONObject.NULL : saved).put("settings", playerSettings()), opened;
+            JSONObject request = new JSONObject().put("type", "open").put("deviceId", "d" + FolderCrypto.hex(id)).put("saved", saved == null ? JSONObject.NULL : saved).put("facts", openingFacts(context, folder)).put("settings", playerSettings()), opened;
             try { opened = next.call(moved == null ? request : new JSONObject(request.toString()).put("moved", new String(moved, StandardCharsets.UTF_8))); }
             catch (Exception failure) {
                 if (moved == null) throw failure;
@@ -255,7 +255,20 @@ final class ProfileData {
             String store = opened.getString("store");
             savedFacts.put("state", digest(state)); savedFacts.put("previous", digest(previous));
             synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(store); entry.version = ++versions; database = next; useLibrary(); }
+            // Later, so the page does not wait for this file.
+            if (!opened.isNull("facts")) { String facts = opened.getString("facts"); libraryWorker.execute(() -> keepOpeningFacts(context, folder, facts)); }
         } catch (Exception failure) { next.close(); throw failure; }
+    }
+    /** Slow results of the last opening (src/data/opening-facts.ts). The first line names the installed version, because another version can have other rules. */
+    private static String installation(Context context) throws Exception { android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0); return info.versionName + " " + info.lastUpdateTime; }
+    private static Object openingFacts(Context context, File folder) {
+        try { String text = LibraryFiles.readText(new File(folder, openingPath)), head = installation(context) + "\n"; return text != null && text.startsWith(head) ? text.substring(head.length()) : JSONObject.NULL; }
+        catch (Exception failure) { PlaybackDiagnostics.record("library.facts.failed", "The library opens with the complete work", failure); return JSONObject.NULL; }
+    }
+    private static void keepOpeningFacts(Context context, File folder, String facts) {
+        synchronized (lock) { if (closed || entries == null) return; }
+        try { write(new File(folder, openingPath), utf8(installation(context) + "\n" + facts)); }
+        catch (Exception failure) { PlaybackDiagnostics.record("library.facts.failed", "The next start does the complete work again", failure); }
     }
     private static String digest(String text) throws Exception { return text == null ? "" : FolderCrypto.hex(FolderCrypto.sha256(utf8(text))); }
     /** The library opens after the player data, because it takes longer. */

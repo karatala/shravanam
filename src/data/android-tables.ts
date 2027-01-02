@@ -1,6 +1,7 @@
 import { validTapeRate } from "../playback";
 import { newSyncState } from "./causal";
 import type { LibraryChange } from "./android-change";
+import { OpeningFacts } from "./opening-facts";
 import { playerChanges, readAndroidRecords, type AndroidRecords, type PlayerValues } from "./android-records";
 import { codeFileName, identityKey, itemCode, originalFile, itemUrl } from "./db/codes";
 import { convertLibrary, type ConvertedFile } from "./db/convert";
@@ -14,6 +15,8 @@ import { importCounts, joinedFiles } from "./db/import";
 import { addressMediaId, clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
 import { recordingCover, recordingMediaId } from "../recording-cover";
+import { primaryRecords } from "../library";
+import { inferRecordingAlbum, playlistTitlesByMedia, playlistTrackTitle } from "../playlist-view";
 import { trashedRecordingIds } from "../recording-trash";
 import { canonical, DataError, MAX_TIMED_TEXT_BYTES, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
 
@@ -62,14 +65,14 @@ export class AndroidTables {
   static timedTextLimit = MAX_TIMED_TEXT_BYTES;
   constructor(private sql: Sql, private files: TableFiles, private hash: (text: string) => string, private savedPrevious: () => string = () => "null") { openSchema(sql); this.tables = new LibraryTables(sql); }
 
-  /** Opens the saved library. `saved` is null when the device facts are lost: the library itself is then still complete. */
-  open(saved: TableState | null, deviceId: string, settings: PlaybackSettings): string {
+  /** Opens the saved library. `saved` is null when the device facts are lost: the library itself is then still complete. `facts` has the slow work that the last opening did already. */
+  open(saved: TableState | null, deviceId: string, settings: PlaybackSettings, facts = new OpeningFacts(null, this.hash)): string {
     this.state.deviceId = deviceId;
     if (saved) {
       try { const state = JSON.parse(saved.state) as DeviceState; if (/^d[a-f0-9]{32}$/.test(state.deviceId)) this.state = { ...this.state, ...state }; } catch { /* The next change writes a complete state again. */ }
-      try { const previous = JSON.parse(saved.previous) as AndroidRecords["previous"]; if (previous) validateLibrary(previous.library); this.previous = previous; } catch { this.previous = null; }
+      try { const previous = JSON.parse(saved.previous) as AndroidRecords["previous"]; if (previous) facts.previous(saved.previous, () => { validateLibrary(previous.library); }); this.previous = previous; } catch { this.previous = null; }
     }
-    return JSON.stringify(this.load(settings));
+    return JSON.stringify(this.load(settings, facts));
   }
 
   private recovery() { return this.previous === undefined ? this.previous = JSON.parse(this.savedPrevious()) as AndroidRecords["previous"] : this.previous; }
@@ -86,6 +89,14 @@ export class AndroidTables {
   cover(key: string, url?: string): string | null {
     const mediaId = recordingMediaId(this.library, { mediaId: this.bindings[key]?.mediaId, url });
     return recordingCover(mediaId ? this.recording(mediaId, "image") : null, { mediaId, url }) ?? null;
+  }
+  /** The title and the playlist of a recording as the Player shows them (recording-card.ts), for the notification. `queueId` is the playlist that plays. */
+  shownTitle(key: string, url?: string, queueId = ""): { title: string; album: string } | null {
+    const mediaId = recordingMediaId(this.library, { mediaId: this.bindings[key]?.mediaId, url }), records = primaryRecords(this.library), media = records.find(record => record.id === mediaId);
+    if (!mediaId || media?.kind !== "media") return null;
+    const queue = records.find(record => record.kind === "playlist" && record.id === queueId && record.value.mediaIds.includes(mediaId));
+    const album = media.value.album || inferRecordingAlbum(media.value.title, playlistTitlesByMedia(records).get(mediaId)) || (queue?.kind === "playlist" ? queue.value.title : "");
+    return { title: album ? playlistTrackTitle(media.value.title, album) : media.value.title, album };
   }
   captions(key: string) { const mediaId = this.bindings[key]?.mediaId ?? ""; return { mediaId, library: this.recording(mediaId, "text") }; }
   /** Recordings that the queue can play: all without the ones in Trash. */
@@ -109,9 +120,9 @@ export class AndroidTables {
     return { schemaVersion: 1, records: library.records, ...(tombstones.length ? { tombstones } : {}) };
   }
 
-  private load(settings: PlaybackSettings): StoredRecords {
+  private load(settings: PlaybackSettings, facts?: OpeningFacts): StoredRecords {
     const { state, tables } = this, bindings: AndroidRecords["bindings"] = {}, preferred: Record<string, string> = {};
-    this.library = this.withMarks(tables.load(this.parts(settings)));
+    this.library = this.withMarks(tables.load({ ...this.parts(settings), ...(facts ? { cues: text => facts.cues(text) } : {}) }));
     const ids = new Map(this.library.records.flatMap(record => { const row = record.kind === "media" ? tables.mediaRow(record.id) : undefined; return row === undefined ? [] : [[row, record.id] as const]; }));
     for (const [key, row] of Object.entries(state.bindings)) { const mediaId = ids.get(row); if (mediaId) bindings[key] = { mediaId, progressId: tableProgressId(mediaId) }; }
     for (const [row, key] of state.preferred) { const mediaId = ids.get(row); if (mediaId) preferred[mediaId] = key; }

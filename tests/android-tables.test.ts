@@ -7,6 +7,7 @@ import { collectPlaybackSync, newAndroidRecords } from "../src/data/android-reco
 import type { NativeFile, PlaybackFacts } from "../src/android-data";
 import type { Sql, SqlValue } from "../src/data/db/schema";
 import type { LibraryRecord } from "../src/data/model";
+import { OpeningFacts } from "../src/data/opening-facts";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex"), settings = { speed: 1.25, backward: 15, forward: 30 };
 const deviceId = `d${"a".repeat(32)}`, cover = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
@@ -74,6 +75,16 @@ test("A saved change gives the same tables as the complete text", () => {
   expect(removed.difference.removed).toEqual(["r-1"]); expect(small.saved.has("covers/yt-dQw4w9WgXcQ.png")).toBe(true);
 });
 
+test("The notification gets the same short title and playlist as the Player", () => {
+  const phone = device(), store = oldLibrary(), media = kinds(store, "media").find(record => record.id === store.bindings[youtube.id].mediaId)!;
+  if (media.kind === "media") media.value.title = "Evening talks - Part 1";
+  store.library.records.push({ id: "p-1", kind: "playlist", updatedAt: 1700000000000, value: { title: "Evening talks", mediaIds: [media.id] } });
+  phone.tables.convert(JSON.stringify(store), { sleeps: {}, tapeRates: {} }, settings); phone.tables.rest();
+  expect(phone.tables.shownTitle(youtube.id)).toEqual({ title: "Part 1", album: "Evening talks" });
+  expect(phone.tables.shownTitle("unknown", youtube.url)).toEqual({ title: "Part 1", album: "Evening talks" });
+  expect(phone.tables.shownTitle(local.id)).toEqual({ title: "Book.mp3", album: "" }); expect(phone.tables.shownTitle("unknown")).toBeNull();
+});
+
 test("A change of a recording is saved with the complete text", () => {
   const before = oldLibrary(), next = structuredClone(before), media = kinds(next, "media")[0];
   if (media.kind === "media") media.value.title = "Renamed";
@@ -114,6 +125,22 @@ test("Contents of covers and subtitles stay in their files between the saves, an
   changed.library.records = changed.library.records.filter(item => item.kind !== "image");
   tables.save(JSON.stringify(changed)); tables.rest();
   expect(phone.saved.has("covers/yt-dQw4w9WgXcQ.png")).toBe(false); expect(tables.cover(youtube.id)).toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+});
+
+test("The next opening uses the lines and the check of the last one, and reads a changed text again", () => {
+  const phone = device(), first = oldLibrary(), srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n", name = "subs/yt-dQw4w9WgXcQ.en.yt.srt";
+  first.library.records.push({ id: "yt-sub", kind: "text", updatedAt: 1700000000000, value: { targetId: first.bindings[youtube.id].mediaId, role: "subtitle", language: "en", original: srt, edited: null, cues: [] } });
+  first.previous = { createdAt: 5, library: { schemaVersion: 1, records: [] } };
+  const converted = phone.tables.convert(JSON.stringify(first), { sleeps: {}, tapeRates: {} }, settings), file = [...phone.saved.keys()].find(key => key.startsWith("subs/"))!;
+  const open = (facts: OpeningFacts, previous = converted.previous) => JSON.parse(new AndroidTables(phone.sql, phone.files, hash).open({ state: converted.state, previous }, deviceId, settings, facts)) as StoredRecords;
+  const complete = new OpeningFacts(null, hash), plain = open(complete), saved = complete.changed()!;
+  const again = new OpeningFacts(saved, hash); expect(open(again)).toEqual(plain); expect(again.changed()).toBeNull();
+  // Marked lines show that the saved ones are used.
+  const marked = new OpeningFacts(saved.replace("Hello", "Saved"), hash), text = (store: StoredRecords) => { const record = kinds(store, "text")[0]; return record.kind === "text" ? record.value.cues[0].text : ""; };
+  expect(text(open(marked))).toBe("Saved");
+  phone.saved.set(file, srt.replace("Hello", "Changed")); const changed = new OpeningFacts(saved, hash); expect(text(open(changed))).toBe("Changed"); expect(changed.changed()).not.toBeNull();
+  const damaged = new OpeningFacts(saved, hash); expect(open(damaged, JSON.stringify({ createdAt: 5, library: { schemaVersion: 1, records: [{}] } })).previous).toBeNull(); expect(JSON.parse(damaged.changed()!).previous).toBe("");
+  expect(text(open(new OpeningFacts("damaged", hash)))).toBe("Changed");
 });
 
 test("A new position of another device goes to the player, and the files of this device stay", () => {

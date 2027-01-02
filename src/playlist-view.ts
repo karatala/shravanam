@@ -1,6 +1,14 @@
 import type { LibraryRecord } from "./data/model";
 
-const words = (value: string) => [...value.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+// The Android service runs these rules in Rhino, which has no "u" flag and no \p classes, so the signs between words are written out: spaces, punctuation, symbols and emoji.
+const signs = "\\s\\u0000-/:-@\\[-`{-\\u00bf\\u00d7\\u00f7\\u2000-\\u2bff\\u2e00-\\u2e7f\\u3000-\\u3020\\u3030\\ufe00-\\ufe0f\\uff01-\\uff0f\\uff1a-\\uff20\\uff3b-\\uff40\\uff5b-\\uff65\\ud800-\\udfff";
+const dashes = "\\-\\u2010-\\u2015\\u2e3a\\u2e3b\\uff0d";
+const beforeName = new RegExp("[\\s\"'«‘‚‛“„‟‹(\\[{〈《「『【〔〖（［｛｟｢" + dashes + ":：|/·]+$"), afterName = new RegExp("^[\\s\"'»’”›)\\]}〉》」』】〕〗）］｝｠｣" + dashes + ":：|/·,.;!?]+");
+function words(value: string) {
+  const found: { 0: string; index: number }[] = [], pattern = new RegExp("[^" + signs + "]+", "g");
+  for (let match = pattern.exec(value); match; match = pattern.exec(value)) found.push({ 0: match[0], index: match.index });
+  return found;
+}
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
 
 export function playlistTrackTitle(title: string, playlist: string) {
@@ -17,8 +25,8 @@ export function playlistTrackTitle(title: string, playlist: string) {
   }
   let cleaned = title;
   for (const {start, end} of spans.reverse()) {
-    const left = cleaned.slice(0, start).replace(/[\s"'\p{Pi}\p{Ps}\p{Pd}:：|/·]+$/u, "");
-    const right = cleaned.slice(end).replace(/^[\s"'\p{Pf}\p{Pe}\p{Pd}:：|/·,.;!?]+/u, "");
+    const left = cleaned.slice(0, start).replace(beforeName, "");
+    const right = cleaned.slice(end).replace(afterName, "");
     cleaned = left && right ? left + " " + right : left || right;
   }
   return cleaned.trim() || title;
@@ -41,7 +49,7 @@ export function playlistTitlesByMedia(records: readonly LibraryRecord[]) {
 
 export function inferRecordingAlbum(title: string, playlists?: ReadonlySet<string>) {
   if (!playlists?.size) return "";
-  const names = [...playlists];
+  const names = Array.from(playlists);
   if (names.length === 1) return names[0];
   const titleWords = words(title).map(match => normalized(match[0]));
   const matches = names.filter(playlist => {

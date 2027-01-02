@@ -2,12 +2,13 @@ import { recordingAudioEffects } from "../../audio-effects";
 import { providerForFeed } from "../../sites/index";
 import { feedDigest } from "../../source-feeds";
 import { feedIntervals, type SourceFeed } from "../../source-feed-types";
-import { cuesToSrt, parseSubtitles } from "../../timed-text";
+import { cuesToSrt, type SubtitleCue } from "../../timed-text";
 import { youtubeAddress } from "../../youtube-address";
 import { youtubeCommentRecord } from "../../youtube-library";
 import { textHash } from "../content-identity";
 import { canonical, DataError, validFile, validImageDataUrl, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
 import { recordingStateId } from "../recording-state-id";
+import { cuesOf } from "../opening-facts";
 import { removedChapterId } from "../removed-chapters";
 import { byteText } from "./bytes";
 import { codeFileName, coverFileName, fileExt, identityKey, itemCode, itemUrl, languageBit, languageId, parseSubtitleFileName, renameMedia, titleExt, type Key } from "./codes";
@@ -31,6 +32,8 @@ export type LibraryParts = {
   feedItems?: Record<string, SourceFeed["items"]>;
   /** Records that have no table, for example a note to a playlist. */
   other?: LibraryRecord[];
+  /** The lines of a subtitle text, when the caller knows them already (opening-facts.ts). */
+  cues?: (text: string) => SubtitleCue[];
 };
 export type LibraryChanges = { write: ConvertedFile[]; remove: { folder: ConvertedFile["folder"]; name: string }[]; feedItems: Record<string, SourceFeed["items"]>; other: LibraryRecord[] };
 
@@ -65,7 +68,7 @@ function fileFromExt(ext: string, video: boolean): FileIdentity | null {
   return file && file.size > 0 && validFile(file) ? file : null;
 }
 /** The value of a subtitle record from its files. */
-function subtitleText(original: string | null, edited: string | null) { const source = original ?? edited!; return { original: source, edited: original === null ? null : edited, cues: cuesOf(edited ?? source) }; }
+function subtitleText(original: string | null, edited: string | null, lines: (text: string) => SubtitleCue[] = cuesOf) { const source = original ?? edited!; return { original: source, edited: original === null ? null : edited, cues: lines(edited ?? source) }; }
 const coverUrl = (name: string, data: Uint8Array) => { const type = name.slice(name.lastIndexOf(".") + 1); return `data:image/${type === "jpg" ? "jpeg" : type};base64,${byteText.encode(data)}`; };
 /** The same value with a digest in place of the content that is in a file. */
 function lightValue(record: RecordOf<"image"> | RecordOf<"text">): Record<string, unknown> {
@@ -75,7 +78,6 @@ function lightValue(record: RecordOf<"image"> | RecordOf<"text">): Record<string
 }
 const isLight = (record: LibraryRecord) => "digest" in record.value;
 function sameValue(saved: LibraryRecord, record: LibraryRecord) { return canonical(saved.value) === canonical(isLight(saved) && (record.kind === "image" || record.kind === "text") ? lightValue(record) : record.value); }
-function cuesOf(text: string) { try { return parseSubtitles(text); } catch { return []; } }
 
 /** Heat has counts without dates, so each heard part of a recording becomes one span with its complete listening time. */
 function heatSpans(heat: Uint8Array, mediaId: string, row: number, endedAt: number): LibraryRecord[] {
@@ -171,7 +173,7 @@ export class LibraryTables {
       const id = supplied ? `${owner.prefix}-${owner.site ? "transcript" : "sub"}-${language.toLowerCase()}` : `${whisper ? "w" : "t"}-${short(owner.row)}-${language.toLowerCase()}`;
       if (places.files.has(id)) continue;
       places.files.set(id, names.map(name => ({ folder: "subs", name })));
-      records.push({ id, kind: "text", updatedAt: recordingOf(owner.row).millis, value: { targetId: owner.id, role, language, ...subtitleText(original, edited), ...versionsOf(subtitleOwner(names[0])) } });
+      records.push({ id, kind: "text", updatedAt: recordingOf(owner.row).millis, value: { targetId: owner.id, role, language, ...subtitleText(original, edited, parts.cues), ...versionsOf(subtitleOwner(names[0])) } });
     }
 
     const sources = sql.all<SourceRow>("SELECT source.*, provider.code, provider.url_template FROM source JOIN provider ON provider.id = source.provider ORDER BY source.id").map(row => { const url = collectionUrl(row.url_template, row.ext); return { ...row, url, sourceId: `${row.kind === sourceKinds.page ? "s" : "s-feed"}-${feedDigest(url)}` }; });
