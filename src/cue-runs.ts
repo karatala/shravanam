@@ -25,6 +25,22 @@ export function cueRows(cues: readonly { start: number; end: number; text: strin
   return rows;
 }
 
+/** A fragment ends after a pause of this many seconds, at this many symbols, or after a complete sentence when it has a usable length. */
+const fragmentPause = 1.5, fragmentLength = 160, sentenceLength = 60;
+
+/** Rows with short neighbouring speech lines joined into fragments, for reading. A new speaker ("- Yes", ">> Yes"), a pause and a mark without speech start a new row. */
+export function joinedCueRows(cues: readonly { start: number; end: number; text: string }[]): CueRow[] {
+  const rows: CueRow[] = [];
+  for (const row of cueRows(cues)) {
+    const text = row.text.replace(/\s+/g, " ").trim(), previous = rows.at(-1);
+    const joins = previous && text && row.count === 1 && previous.count === 1 && !nonSpeechMark(text) && !nonSpeechMark(previous.text) && !/^(?:[-–—]|>>)/.test(text)
+      && row.start - previous.end <= fragmentPause && previous.text.length + 1 + text.length <= fragmentLength && !(previous.text.length >= sentenceLength && /[.!?…]["'»”)]*$/.test(previous.text));
+    if (joins) { previous.last = row.last; previous.end = Math.max(previous.end, row.end); previous.text = (previous.text + " " + text).trim(); }
+    else rows.push({ ...row, text });
+  }
+  return rows;
+}
+
 /** The row that holds the playback time, or -1. Inside a folded run the whole row is current, also in a gap between its lines. */
 export function currentCueRow(rows: readonly CueRow[], time: number) {
   return rows.findIndex(row => time >= row.start && time < row.end);

@@ -41,7 +41,9 @@
   import { noteRecordId } from "./data/note-text";
 import LinkedText from "./LinkedText.svelte";
   import { queueFollow } from "./queue-follow";
-  import { cueRows, currentCueRow } from "./cue-runs";
+  import { cueRows, currentCueRow, joinedCueRows } from "./cue-runs";
+  import { readSubtitleView, saveSubtitleView } from "./subtitle-view";
+  import { scrollParent, showField, stickyTop } from "./keyboard-room";
   import { showStatus } from "./status-banner";
   import { cueAt, insertCueAfter, mergeCueWithNext, readCueSource, removeCue, setCueText, setCueTimes, splitCue } from "./cue-source";
 
@@ -790,7 +792,7 @@ import LinkedText from "./LinkedText.svelte";
   /**
    * The one row above the content of a details tab (owner choice of 2026-12-29, variant 1 "the pencil changes the row"): the view row without the pencil, the edit row with it, never both.
    * Undo and Redo stand at the right end of every edit row; without a step they are dimmed, not hidden. While the tab works or loads, the row keeps its place and its buttons are dimmed.
-   * View rows: Markers [Select], Text the track list and Recognize speech, Description [Comments N] and Save selected, Note [Add bookmarks N] when it has times without a bookmark, FX nothing. Other versions joins the view row only when versions exist.
+   * View rows: Markers [Select], Text the track list, Recognize speech, Join short lines and Auto-scroll, Description [Comments N] and Save selected, Note [Add bookmarks N] when it has times without a bookmark, FX nothing. Other versions joins the view row only when versions exist.
    * Edit rows: Markers [+ Chapter] [Auto search] [Paste], Text [Import] [Languages] [Source SRT / VTT] [Refresh materials], Description [Refresh], FX [Reset], Note [Add bookmarks N].
    */
   const rowDisabled = $derived(busy || !!chapterImport || loading);
@@ -810,7 +812,7 @@ import LinkedText from "./LinkedText.svelte";
     if (view === "marks") return markRecords.length ? [{ label: text("Select", "Выбрать"), path: iconPaths.check, run: () => { rowSelecting = true; rowChecked = []; } }] : [];
     if (view === "about") return [...(youtube && commentsShown && previewVisible && selectedComments.length ? [{ label: `${text("Save selected", "Сохранить выбранные")} (${selectedComments.length})`, path: iconPaths.save, run: () => { void action(() => recorded("about", saveComments)); } }] : []), ...versionsAction];
     if (view === "note") return [...noteAction, ...versionsAction];
-    if (view === "subtitles") return versionsAction;
+    if (view === "subtitles") return [...(subtitle ? [{ label: text("Join short lines", "Объединять короткие строки"), path: iconPaths.joinLines, iconOnly: true, active: subtitleView.grouped, run: () => { changeSubtitleView({ grouped: !subtitleView.grouped }); resumeFollow(); } }, ...followAction] : []), ...versionsAction];
     return [];
   });
   const editActions = $derived.by((): RowAction[] => {
@@ -818,6 +820,7 @@ import LinkedText from "./LinkedText.svelte";
     if (view === "marks") return markEditActions();
     if (view === "about") return youtube ? [{ label: text("Refresh", "Обновить"), path: iconPaths.refresh, run: () => { void action(refreshMaterials, "materials"); } }] : [];
     if (view === "note") return noteAction;
+    if (view === "subtitles") return editSource && subtitleEditView === "cues" ? followAction : [];
     if (view === "effects") return [{ label: text("Reset", "Сбросить"), path: iconPaths.refresh, run: () => effectsPanel?.reset() }];
     return [];
   });
@@ -926,7 +929,14 @@ import LinkedText from "./LinkedText.svelte";
   let cueList = $state<HTMLElement>();
   let followedCue = "", cueHeld = false, cueScrolled = 0;
   // Reading rows fold a run of the same mark without speech ([MUSIC] x5) into one row (src/cue-runs.ts); the cue indexes stay those of the track.
-  const shownCueRows = $derived(subtitle ? cueRows(subtitle.value.cues.slice(0, cueLimit)) : []);
+  // Short speech lines are joined into fragments by default (src/subtitle-view.ts).
+  let subtitleView = $state(readSubtitleView());
+  function changeSubtitleView(change: Partial<typeof subtitleView>) { subtitleView = { ...subtitleView, ...change }; saveSubtitleView(subtitleView); }
+  const allCueRows = $derived(subtitle ? (subtitleView.grouped ? joinedCueRows : cueRows)(subtitle.value.cues) : []);
+  const shownCueRows = $derived(allCueRows.slice(0, cueLimit));
+  /** The person scrolled away from the current line, so the list waits; the Auto-scroll button shows it and brings the line back. */
+  let cueAway = $state(false), followAgain = $state(0);
+  const followAction = $derived<RowAction[]>(playingHere ? [{ label: text("Auto-scroll", "Автопрокрутка"), path: iconPaths.locate, iconOnly: true, active: subtitleView.follow && !cueAway, run: () => { const on = !subtitleView.follow || cueAway; changeSubtitleView({ follow: on }); if (on) { resumeFollow(); followAgain++; } } }] : []);
   const currentCue = $derived(subtitle && view === "subtitles" && active ? currentCueRow(shownCueRows, displayTime) : -1);
   /** The source in edit mode, read into lines with their places in the text. */
   let subtitleEditView = $state("cues");
@@ -943,29 +953,33 @@ import LinkedText from "./LinkedText.svelte";
   });
   function cueVisible(element: Element | null | undefined) {
     if (!element) return false;
-    const box = element.getBoundingClientRect(), scroller = element.closest(".reader-scroll"), frame = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-    return box.bottom > frame.top && box.top < frame.bottom;
+    const box = element.getBoundingClientRect(), scroller = scrollParent(element as HTMLElement), frame = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+    return box.bottom > Math.max(frame.top, stickyTop(element as HTMLElement)) && box.top < Math.min(frame.bottom, window.innerHeight);
   }
   $effect(() => {
-    const key = followIdx >= 0 ? (editSource ? "edit:" + subtitleEditId : subtitle?.id ?? "") + ":" + followIdx : "";
+    const key = followIdx >= 0 ? (editSource ? "edit:" + subtitleEditId : subtitle?.id ?? "") + ":" + followIdx : "", follow = subtitleView.follow;
+    void followAgain;
     untrack(() => {
+      if (!follow) return;
       const earlier = followedCue ? cueList?.querySelector<HTMLElement>(`[data-cue="${followedCue.split(":").at(-1)}"]`) : null;
       // A line field with the cursor holds the list too, so typing never makes it jump.
       const decision = queueFollow(followedCue, key, cueVisible(earlier), cueHeld || performance.now() - cueScrolled < 2000 || !!cueList?.contains(document.activeElement));
       if (decision === "none") return;
       followedCue = key;
-      if (decision === "scroll" && key) cueList?.querySelector<HTMLElement>(`[data-cue="${followIdx}"]`)?.scrollIntoView({ block: "nearest" });
+      cueAway = decision === "stay";
+      const line = decision === "scroll" ? cueList?.querySelector<HTMLElement>(`[data-cue="${followIdx}"]`) : null;
+      if (line) showField(line, 56);
     });
   });
   /**
    * A seek follows playback again after a scroll of the person (owner choice of 2026-12-29; it replaced "Go to the current time"): a press on a time here, the timeline or the player buttons.
    * The next current line comes into view, also beyond the shown lines.
    */
-  function resumeFollow() { cueHeld = false; cueScrolled = 0; followedCue = ""; }
+  function resumeFollow() { cueHeld = false; cueScrolled = 0; followedCue = ""; cueAway = false; }
   $effect(() => { if (seekPending) untrack(resumeFollow); });
   $effect(() => {
-    const all = editSource ? editSource.cues : subtitle?.value.cues ?? [], at = displayTime;
-    untrack(() => { if (followedCue || view !== "subtitles") return; const target = cueAt(all, at); if (target >= cueLimit) cueLimit = Math.ceil((target + 1) / 100) * 100; });
+    const all = editSource ? editSource.cues : subtitle?.value.cues ?? [], at = displayTime, follows = subtitleView.follow && !cueAway;
+    untrack(() => { if (!follows || view !== "subtitles") return; const target = cueAt(all, at); if (target >= cueLimit) cueLimit = Math.ceil((target + 1) / 100) * 100; });
   });
   // Line by line editing of the subtitle source (src/cue-source.ts): every change keeps the rest of the file as it was.
   let cueMenuOpen = $state(false), cueMenuIndex = $state(-1), cueMenuAnchor = $state<HTMLElement>(), cueStartDraft = $state(""), cueEndDraft = $state(""), cueTimeError = $state(""), cueCaret = -1;
@@ -1287,11 +1301,11 @@ import LinkedText from "./LinkedText.svelte";
       <TextEditor bind:this={subtitleEditor} class="document-editor" fill label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} maxLength={1000000} value={subtitleSource} oninput={value => updateDraft(value)} />
     </form>
     {:else if subtitle}
-      <div class="reader-scroll"><div class="cards mark-rows cue-rows" bind:this={cueList} style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each shownCueRows as row, rowIdx}{@const idx = row.first}{@const cue = subtitle.value.cues[idx]}{@const rowTime = row.count > 1 ? formatTime(row.start) + "–" + formatTime(row.end) : formatTime(row.start)}
-        <MarkerRow class="cue-row" data-cue={rowIdx} color="" timeText={rowTime} timeLabel={text("Go to", "Перейти к") + " " + rowTime} name={row.count > 1 ? `${cue.text} ×${row.count}` : cue.text} current={rowIdx === currentCue} seekDisabled={navigationDisabled} onseek={() => cuePress(cue.start)}
+      <div class="reader-scroll"><div class="cards mark-rows cue-rows" bind:this={cueList} style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each shownCueRows as row, rowIdx}{@const idx = row.first}{@const rowTime = row.count > 1 ? formatTime(row.start) + "–" + formatTime(row.end) : formatTime(row.start)}
+        <MarkerRow class="cue-row" data-cue={rowIdx} color="" timeText={rowTime} timeLabel={text("Go to", "Перейти к") + " " + rowTime} name={row.count > 1 ? `${row.text} ×${row.count}` : row.text} current={rowIdx === currentCue} seekDisabled={navigationDisabled} onseek={() => cuePress(row.start)}
           detail={bookmarkedCue === idx ? text("Bookmark added", "Закладка добавлена") : ""} title={embedded ? text("Press: go to this place. Hold: bookmark with this phrase", "Нажатие: перейти сюда. Удержание: закладка с этой фразой") : undefined}
-          onpointerdown={embedded ? (event: PointerEvent) => cueDown(event, idx, cue) : undefined} onpointermove={cueMove} onpointerup={cueUp} onpointercancel={cueUp} oncontextmenu={embedded ? (event: MouseEvent) => { event.preventDefault(); void bookmarkCue(idx, cue); } : undefined} />
-      {/each}</div>{#if cueLimit < subtitle.value.cues.length}<UiButton size="medium" label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
+          onpointerdown={embedded ? (event: PointerEvent) => cueDown(event, idx, row) : undefined} onpointermove={cueMove} onpointerup={cueUp} onpointercancel={cueUp} oncontextmenu={embedded ? (event: MouseEvent) => { event.preventDefault(); void bookmarkCue(idx, row); } : undefined} />
+      {/each}</div>{#if cueLimit < allCueRows.length}<UiButton size="medium" label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
     {:else}<div class="text-empty"><p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>
       {#if embedded}<div class="text-actions">{#if youtube}<UiButton size="medium" text={text("Find subtitles", "Найти субтитры")} label={text("Find subtitles on the website", "Найти субтитры на сайте")} path={iconPaths.search} disabled={busy} onclick={() => action(() => importYouTube(), "materials")} />{/if}<UiButton size="medium" text={text("Import SRT / VTT", "Импорт SRT / VTT")} label={text("Import a subtitle file SRT or VTT", "Импорт файла субтитров SRT или VTT")} path={iconPaths.upload} disabled={busy} onclick={() => subtitleInput?.click()} />{#if transcriptionSupported}{@render transcription(text("Recognize speech", "Распознать речь"))}{/if}</div>{/if}</div>{/if}
   </div>
@@ -1432,7 +1446,12 @@ import LinkedText from "./LinkedText.svelte";
   .comment-card-actions { justify-content: flex-end; flex-shrink: 0; }
   .comment-cards .recording-text { margin: var(--app-space-1) 0 0; font-size: inherit; line-height: 1.5; }
   /* Subtitle lines are marker rows without an icon: the text keeps its line breaks, a press on it goes to its time. */
-  .cue-rows :global(.marker-name-zone) { white-space: pre-wrap; cursor: pointer; }
+  .cue-rows :global(.marker-name-zone) { white-space: pre-wrap; cursor: pointer; min-height: 20px; padding-block: 1px; line-height: 1.4; }
+  /* Text for reading is more compact than the markers: no gap between the lines, and the time stands at the first line of a fragment. */
+  .cards.cue-rows { gap: 0; }
+  .cue-rows :global(.marker-row) { min-height: 0; }
+  .cue-rows :global(.marker-row-heading) { align-items: flex-start; }
+  .cue-rows :global(.marker-time) { padding-block: 2px; line-height: 1.4; }
   /* An edited line: its text field grows with the text, the time at the right opens the time fields; the line with the cursor has its tools under the field. The line that sounds now has the accent color, as in the marker list. */
   .cue-edit-row { display: flex; align-items: flex-start; gap: var(--app-space-1); padding: var(--app-space-half) var(--app-space-1); border-radius: var(--app-radius-control); }
   .cue-edit-row.current { background: var(--karatala-color-accent); color: var(--karatala-color-on-accent); }
@@ -1443,7 +1462,8 @@ import LinkedText from "./LinkedText.svelte";
   .cue-edit-row.current :global(.cue-edit-time), .cue-edit-row.current :global(.ui-button) { color: inherit; }
   .cue-time-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--app-space-1); align-items: center; margin-bottom: var(--app-space-1); }
   .empty { color: var(--karatala-color-muted); }
-  .embedded .reader-toolbar { position: static; margin-bottom: 0; }
+  /* The row of the tab stays in view under the details tabs, as the tools of the markers list. */
+  .embedded .reader-toolbar { top: calc(var(--app-safe-top) + var(--details-top, var(--app-nav-height)) + var(--details-bar, 0px)); z-index: 18; padding: 0; margin-bottom: 0; }
   .embedded .reader-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .embedded .section-tabs { display: none; }
   /* In the details the description and subtitle editors change in place; they take most of the window and leave the tabs in view. */
