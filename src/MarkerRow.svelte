@@ -4,6 +4,7 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import Icon from "./Icon.svelte";
+  import { showField } from "./keyboard-room";
   import type { IconName } from "./icon-paths";
 
   /**
@@ -27,7 +28,7 @@
   // A row that starts editing takes the focus itself and comes into view, so the keyboard of a phone does not cover the field.
   let ownInput = $state<HTMLInputElement>();
   // It waits two frames: the button that started the edit releases its pointer focus one frame after the press.
-  $effect(() => { const field = ownInput; if (!editing || !field) return; let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { field.focus(); field.select(); field.scrollIntoView({ block: "nearest" }); }); }); return () => cancelAnimationFrame(frame); });
+  $effect(() => { const field = ownInput; if (!editing || !field) return; let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { field.focus({ preventScroll: true }); field.select(); showField(field); }); }); return () => cancelAnimationFrame(frame); });
   $effect(() => { input = ownInput; });
   function pressName() {
     if (disabled) return;

@@ -2,6 +2,7 @@
   import { localization } from "./localization";
   import type { LibraryView } from "./recording-card";
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
+  import PageLoading from "./PageLoading.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { downloadFactsLabel } from "./download-facts";
   import RecordingCard from "./RecordingCard.svelte";
@@ -310,6 +311,7 @@
     {@const capture = lastDownloadFailure}
     {#key capture.id}<ErrorNotice message={capture.message} action={{label:text("Retry", "Повторить"),run:() => retryDownloadJob(capture.id)}} />{/key}
   {/if}
+  {#if !loaded && !error}<PageLoading label={text("Loading…", "Загрузка…")} />{/if}
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#if background?.supported && rows.length}<DownloadGroupHead caption={text("Downloaded", "Загружено")} count={rows.flatMap(row => isDownloadGroup(row) ? row.rows : [row]).flatMap(group => group.items).filter(item => item.status === "ready").length} />{/if}
   <div class="download-cards">

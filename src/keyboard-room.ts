@@ -41,8 +41,29 @@ export function neededScroll(caret: { top: number; bottom: number }, view: Keybo
   return 0;
 }
 
-/** Starts the helper on a touch screen (the keyboard of a mouse device never covers the page); returns the function that stops it. topBar gives the height of the sticky top part (navigation and the compact player), which also covers the content. */
-export function watchKeyboardRoom(topBar: () => number = () => 0): () => void {
+/** The greatest window height for each window width: in the Android application the keyboard makes the window itself lower, so only a comparison with an earlier height shows it. */
+const heights = new Map<number, number>();
+/** A text field has the focus and the screen keyboard takes a part of the window. */
+export function keyboardOpen(): boolean {
+  const height = window.visualViewport?.height ?? innerHeight, full = Math.max(heights.get(innerWidth) ?? 0, innerHeight);
+  heights.set(innerWidth, full);
+  return height < full * 0.75 && !!keyboardField(document.activeElement);
+}
+
+/** The lower edge of the bars that stay at the top and cover the content of the field: the navigation, the player, the details tabs and the marker tools. */
+export function stickyTop(field: HTMLElement): number {
+  const own = field.getBoundingClientRect();
+  return Math.max(0, ...[...document.querySelectorAll<HTMLElement>(".page-nav, .player-dock, .details-head, .tools-stack, .reader-toolbar")].filter(bar => /^(sticky|fixed)$/.test(getComputedStyle(bar).position)).map(bar => bar.getBoundingClientRect()).filter(box => box.height > 0 && box.left < own.right && box.right > own.left).map(box => box.bottom));
+}
+
+/** Scrolls a field that starts an edit, or the current line of a list, into the place between the top bars and the lower edge, so no bar hides it. */
+export function showField(field: HTMLElement, margin = 8) {
+  const delta = neededScroll(caretBox(field), { top: window.visualViewport?.offsetTop ?? 0, height: window.visualViewport?.height ?? innerHeight }, stickyTop(field), margin);
+  if (delta) scrollParent(field).scrollBy({ top: delta });
+}
+
+/** Starts the helper on a touch screen (the keyboard of a mouse device never covers the page); returns the function that stops it. topBar gives the lower edge of the sticky top part, which also covers the content. */
+export function watchKeyboardRoom(topBar: (field: HTMLElement) => number = stickyTop): () => void {
   if (!matchMedia("(pointer: coarse)").matches) return () => {};
   const viewport = window.visualViewport;
   let padded: { element: HTMLElement; before: string } | null = null;
@@ -54,7 +75,7 @@ export function watchKeyboardRoom(topBar: () => number = () => 0): () => void {
       const field = keyboardField(document.activeElement);
       if (!field) { release(); return; }
       const view = { top: viewport?.offsetTop ?? 0, height: viewport?.height ?? innerHeight };
-      const delta = neededScroll(caretBox(field), view, topBar());
+      const delta = neededScroll(caretBox(field), view, topBar(field));
       if (!delta) return;
       const container = scrollParent(field);
       const room = container.scrollHeight - container.clientHeight - container.scrollTop;

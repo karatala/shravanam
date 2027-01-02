@@ -83,6 +83,9 @@ Neighbor controls in one row have one height, one icon size and one center line.
 - Side groups of the player are mirror images. Back, Play and Forward stay exactly in the center.
 - A caption is not a button. A click on the name of a field does not press the control.
 - Text does not go under a button and is not cut without `...`. Check at 360 and 412 px, at 100 and 150 percent.
+- A list that still loads shows `PageLoading`. Never show an empty list or "nothing here" before the data came.
+- A list that scrolls keeps its row of buttons in view at the top. When a marker name is edited and the screen keyboard is open, the details tabs and the marker tools scroll away to leave room for the rows, and the edited row moves one time to its place.
+- Subtitles are for reading: rows without gaps, short lines joined into fragments by default. The list follows playback until the person scrolls away. The Auto-scroll button shows this state and brings the current line back.
 
 ## 6. New elements
 

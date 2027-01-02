@@ -23,7 +23,7 @@ document.documentElement.setAttribute("data-ui-field-popups-top", "");
 // The line with the text cursor stays visible above the screen keyboard; the sticky Player part and the navigation cover the top.
 // The bottom stack keeps --app-bottom-stack current for the space at the end of every page (bottom-stack.ts).
 watchBottomStack();
-watchKeyboardRoom(() => Math.max(0, ...[...document.querySelectorAll<HTMLElement>(".page-nav, .player-dock")].map(element => element.getBoundingClientRect()).filter(box => box.height > 0 && box.top < 120).map(box => box.bottom)));
+watchKeyboardRoom();
 observeBlockedInterface();
 // Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.
 // The gallery of all card states (/?demo=gallery) exists only in a development build: the production build replaces NODE_ENV, so the condition is false and the import is left out.

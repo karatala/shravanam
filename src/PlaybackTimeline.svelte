@@ -208,8 +208,6 @@
   export function clearSelection() { selecting = false; checked = []; checkedChapters = []; }
   type MarkerGroup = (typeof groups)[number];
   let editing = $state<string | null>(null);
-  let nameInput = $state<HTMLInputElement>();
-  $effect(() => { if (editing && nameInput) { nameInput.focus(); nameInput.select(); } });
   // Leaving the edit mode closes an open name field; its draft is saved.
   $effect(() => { if (!editMode) untrack(() => { if (editing) { void autosave.finish(); editing = null; } }); });
   function startEditing(markerId: string) { editing = markerId; }
@@ -352,7 +350,7 @@
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
       <!-- Pauses and rewinds without a name of the person show no text. -->
       <MarkerRow data-marker-id={marker.id} color={timelineMarkerColors[marker.kind]} icon={markerIcons[marker.kind]} name={onname ? drafts[marker.id] ?? marker.label ?? "" : marker.label ?? ""} placeholder={silent ? "" : markerName(marker.kind, russian)} timeText={formatTime(listTime(marker))} timeLabel={title(marker)} seekDisabled={navigationDisabled} onseek={() => pressMarker(marker)}
-        editing={!!onname && editing === marker.id} bind:input={nameInput} inputLabel={(editing === marker.id ? text("Marker name", "Название маркера") : text("Rename marker", "Переименовать маркер")) + " · " + title(marker)} disabled={busy}
+        editing={!!onname && editing === marker.id} inputLabel={(editing === marker.id ? text("Marker name", "Название маркера") : text("Rename marker", "Переименовать маркер")) + " · " + title(marker)} disabled={busy}
         onrename={onname && editMode ? () => startEditing(marker.id) : undefined} onnameinput={value => updateName(group.entries, value)} oncommit={() => { void autosave.finish(); editing = null; }} oncancel={() => { editing = null; }}
         selecting={!!ondelete && selecting} checked={isChecked(group)} checkLabel={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checkDisabled={busy || hasNameDraft(marker)} oncheck={nextChecked => setChecked([group], nextChecked)}
         onpointerdown={strokeDown} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
@@ -409,6 +407,8 @@
   .time-start.seek-preview { color: var(--karatala-color-focus); }
   .chapter-now { grid-area: chapter; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: var(--karatala-color-muted); }
   .tools-stack { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; background: var(--karatala-color-background); }
+  /* While a name is typed with the screen keyboard, the tools scroll away with the list, so the rows get the low window. */
+  :global(.player.typing-mark) .tools-stack { position: static; }
   .marker-tools { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 4px; padding: 5px 0; background: var(--karatala-color-background); }
   /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */
   .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; padding-top: 2px; margin-top: -2px; }

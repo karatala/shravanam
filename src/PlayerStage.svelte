@@ -112,6 +112,7 @@
   .details:not(.wide) :global(.listening) { display: contents; }
   .details:not(.wide) :global(.listening .player-status) { order: 1; }
   .details:not(.wide) > .details-head { order: 2; min-width: 0; position: sticky; top: calc(var(--app-safe-top) + var(--details-top)); z-index: 19; padding: var(--app-space-half) 0; background: var(--karatala-color-background); }
+  :global(.player.typing-mark) .details:not(.wide) > .details-head { position: static; }
   .details:not(.wide) :global(.listening .marker-list), .details:not(.wide) > .details-body, .details:not(.wide) > .details-empty { order: 3; min-width: 0; }
   .details:not(.wide) > .off { display: none; }
   /* The content of the chosen tab is at least as high as the window under the tabs, plus half of the player block: a short or empty tab still lets the page scroll until the player is compact (owner note of 2026-12-30). */
@@ -129,6 +130,7 @@
   .wide > .details-empty { grid-area: panel; position: relative; z-index: 1; margin: var(--app-space-2) var(--app-space-3); }
   .wide > .details-body { grid-area: panel; position: relative; z-index: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 var(--app-space-2) var(--app-space-2); }
   .wide > .details-body { --karatala-color-background: var(--stage-surface); }
+  .wide > .details-body :global(.reader-toolbar) { top: 0; }
   .wide > .off { visibility: hidden; }
   .wide.details:not([data-tab="marks"]) :global(.listening .marker-list) { visibility: hidden; }
   .wide > .side-queue { grid-area: panel; position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
